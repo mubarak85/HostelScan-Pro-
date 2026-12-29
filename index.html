@@ -412,9 +412,27 @@
             </div>
           </div>
 
-          <div class="pt-1">
-            <label for="pilih-tarikh" class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">📅 Tarikh Rujukan Data</label>
-            <input type="date" id="pilih-tarikh" onchange="muatNaikStatistik()" class="glass-input rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-semibold text-slate-100 focus:outline-none w-full">
+          <div class="pt-1 space-y-2">
+            <div>
+              <label for="pilih-tarikh" class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">📅 Tarikh Rujukan Data</label>
+              <input type="date" id="pilih-tarikh" onchange="muatNaikStatistik()" class="glass-input rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-semibold text-slate-100 focus:outline-none w-full">
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onclick="resetKehadiranHariIni(false)"
+                class="min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 cursor-pointer transition-all"
+              >
+                🔄 Reset Hari Ini
+              </button>
+              <button
+                type="button"
+                onclick="resetKehadiranHariIni(true)"
+                class="min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 cursor-pointer transition-all"
+              >
+                ✅ Set Semua Masuk
+              </button>
+            </div>
           </div>
         </div>
 
@@ -674,8 +692,7 @@
     const simpananFallbackGambar = new Map();
     let kaunterIdGambar = 0;
 
-    // Pastikan URL ini sepadan dengan Web App Deployment terkini selepas anda klik Deploy -> New Version
-    const urlAPI = "https://script.google.com/macros/s/AKfycbzQA-NQKIGIWSOjWhifd0aZTUIf_GfQFFbV4K7wPMn8LuoXBOUSaLXhSGYwuMc6XNVfVg/exec";
+    const urlAPI = "https://script.google.com/macros/s/AKfycbyZoqYNLWyqXfGjVVZfYjd9FYp2pj8sSqwcC6Gg0KYbxkgSh71mdKDdGXIQ88smHjSVRw/exec";
 
     function ekstrakMedanGambar(obj) {
       if (!obj || typeof obj !== 'object') return "";
@@ -927,6 +944,69 @@
       kad.classList.remove('hidden');
     }
 
+    // Kemaskini paparan nombor & ringkasan tingkatan secara langsung tanpa menunggu refresh penuh
+    function naikkanStatistikSertaMerta(dataPelajar, arahScan) {
+      if (!cacheStatistikGlobal) return;
+      const d = cacheStatistikGlobal;
+      const idNorm = String(dataPelajar.id || "").replace(/[-\s']/g, "").toUpperCase();
+      if (!idNorm) return;
+
+      d.sudahMasuk = d.sudahMasuk || [];
+      d.belumMasuk = d.belumMasuk || [];
+      d.senaraiKeluar = d.senaraiKeluar || [];
+
+      const sudahAdaMasuk = d.sudahMasuk.some(p => String(p.id).replace(/[-\s']/g, "").toUpperCase() === idNorm);
+      const sudahAdaKeluar = d.senaraiKeluar.some(p => String(p.id).replace(/[-\s']/g, "").toUpperCase() === idNorm);
+      const ting = String(dataPelajar.tingkatan || "").trim();
+
+      if (arahScan === "MASUK") {
+        if (!sudahAdaMasuk) {
+          d.keseluruhan.masuk = (d.keseluruhan.masuk || 0) + 1;
+          d.sudahMasuk.push({
+            id: dataPelajar.id,
+            nama: dataPelajar.nama,
+            tingkatan: ting,
+            dorm: dataPelajar.dorm || "-",
+            status: "SUDAH MASUK"
+          });
+          d.belumMasuk = d.belumMasuk.filter(p => String(p.id).replace(/[-\s']/g, "").toUpperCase() !== idNorm);
+          if (ting && d.tingkatan && d.tingkatan[ting]) {
+            d.tingkatan[ting].masuk = (d.tingkatan[ting].masuk || 0) + 1;
+          }
+        }
+        if (sudahAdaKeluar) {
+          d.keseluruhan.keluar = Math.max(0, (d.keseluruhan.keluar || 0) - 1);
+          d.senaraiKeluar = d.senaraiKeluar.filter(p => String(p.id).replace(/[-\s']/g, "").toUpperCase() !== idNorm);
+          if (ting && d.tingkatan && d.tingkatan[ting]) {
+            d.tingkatan[ting].keluar = Math.max(0, (d.tingkatan[ting].keluar || 0) - 1);
+          }
+        }
+      } else if (arahScan === "KELUAR") {
+        if (!sudahAdaKeluar) {
+          d.keseluruhan.keluar = (d.keseluruhan.keluar || 0) + 1;
+          d.senaraiKeluar.push({
+            id: dataPelajar.id,
+            nama: dataPelajar.nama,
+            tingkatan: ting,
+            dorm: dataPelajar.dorm || "-",
+            status: "SUDAH KELUAR"
+          });
+          if (ting && d.tingkatan && d.tingkatan[ting]) {
+            d.tingkatan[ting].keluar = (d.tingkatan[ting].keluar || 0) + 1;
+          }
+        }
+        if (sudahAdaMasuk) {
+          d.keseluruhan.masuk = Math.max(0, (d.keseluruhan.masuk || 0) - 1);
+          d.sudahMasuk = d.sudahMasuk.filter(p => String(p.id).replace(/[-\s']/g, "").toUpperCase() !== idNorm);
+          if (ting && d.tingkatan && d.tingkatan[ting]) {
+            d.tingkatan[ting].masuk = Math.max(0, (d.tingkatan[ting].masuk || 0) - 1);
+          }
+        }
+      }
+
+      paparStatistikDariData(d);
+    }
+
     function toggleModScannerAlat() {
       modScannerAlatAktif = !modScannerAlatAktif;
       const btn = document.getElementById('btn-toggle-scanner');
@@ -1020,10 +1100,13 @@
         badge.innerText = "Mod Keluar";
         badge.className = "px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-rose-500/20 text-rose-300 border border-rose-500/30";
       }
-      muatNaikStatistik();
+      if (cacheStatistikGlobal) {
+        paparStatistikDariData(cacheStatistikGlobal);
+      } else {
+        muatNaikStatistik();
+      }
     }
 
-    // Cari maklumat pelajar dari cache sedia ada untuk paparan segera (Optimistik UI)
     function cariPelajarDalamCache(idCari) {
       const bersih = String(idCari || "").replace(/[-\s']/g, "").toLowerCase();
       if (!bersih) return null;
@@ -1035,6 +1118,15 @@
         String(p.id || "").replace(/[-\s']/g, "").toLowerCase() === bersih ||
         String(p.noKp || "").replace(/[-\s']/g, "").toLowerCase() === bersih
       ) || null;
+    }
+
+    function dapatkanTarikhDipilihFormatMY() {
+      const inputTarikh = document.getElementById('pilih-tarikh').value;
+      if (inputTarikh) {
+        const p = inputTarikh.split('-');
+        return `${p[2]}/${p[1]}/${p[0]}`;
+      }
+      return new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Kuala_Lumpur' });
     }
 
     async function hantarDataScan(idPelajar) {
@@ -1051,8 +1143,9 @@
 
       sedangMemproses = true;
       const senaraiKesalahan = Array.from(document.querySelectorAll('input[name="kesalahan"]:checked')).map(cb => cb.value).join(', ');
+      const tarikhRujukan = dapatkanTarikhDipilihFormatMY();
 
-      // Papar pratinjau segera jika ada dalam cache
+      // Pratinjau segera jika pelajar wujud dalam cache
       const pelajarCache = cariPelajarDalamCache(idBersih);
       if (pelajarCache) {
         kemaskiniKadImbasanTerakhir(pelajarCache, idBersih, senaraiKesalahan, true);
@@ -1061,7 +1154,6 @@
       try {
         let data = null;
 
-        // Laluan 1: POST JSON terus ke Apps Script
         try {
           const resp = await fetch(urlAPI, {
             method: "POST",
@@ -1071,17 +1163,18 @@
               action: "scan",
               id: idBersih,
               arah: statusSemasaArah,
-              kesalahan: senaraiKesalahan
+              kesalahan: senaraiKesalahan,
+              tarikh: tarikhRujukan
             })
           });
           data = await resp.json();
         } catch (postErr) {
-          // Laluan 2 (Sandaran): GET terus ke Apps Script sekiranya POST disekat CORS pelayar
           const qs = new URLSearchParams({
             action: "scan",
             id: idBersih,
             arah: statusSemasaArah,
             kesalahan: senaraiKesalahan,
+            tarikh: tarikhRujukan,
             _t: Date.now()
           });
           const respGet = await fetch(`${urlAPI}?${qs.toString()}`, { redirect: "follow" });
@@ -1095,8 +1188,18 @@
           } else {
             paparNotifikasi(`✅ [${statusSemasaArah}] ${data.nama || idBersih} (${data.dorm || '-'})`, 'BERJAYA');
             kemaskiniKadImbasanTerakhir(data, idBersih, senaraiKesalahan, false);
+
+            // Naikkan angka statistik & ringkasan tingkatan serta-merta
+            naikkanStatistikSertaMerta({
+              id: data.id || idBersih,
+              nama: data.nama || (pelajarCache && pelajarCache.nama) || idBersih,
+              tingkatan: data.tingkatan || (pelajarCache && pelajarCache.tingkatan) || "",
+              dorm: data.dorm || (pelajarCache && pelajarCache.dorm) || "-"
+            }, statusSemasaArah);
+
             resetSalahlaku();
-            muatNaikStatistik();
+            // Segerakkan semula dari Google Sheet selepas 1.2 saat
+            setTimeout(() => muatNaikStatistik(), 1200);
           }
         } else {
           paparNotifikasi(`❌ Ralat: ${(data && data.error) || "Gagal rekod"}`, 'GAGAL');
@@ -1104,7 +1207,56 @@
       } catch (err) {
         paparNotifikasi(`❌ Sambungan Gagal ke Pelayan`, 'GAGAL');
       } finally {
-        setTimeout(() => { sedangMemproses = false; }, 1000);
+        setTimeout(() => { sedangMemproses = false; }, 900);
+      }
+    }
+
+    async function resetKehadiranHariIni(setSemuaMasuk = false) {
+      const tarikhParam = dapatkanTarikhDipilihFormatMY();
+      const labelTindakan = setSemuaMasuk
+        ? `Tetapkan SEMUA pelajar sebagai MASUK untuk tarikh ${tarikhParam}?`
+        : `Kosongkan rekod kehadiran untuk tarikh ${tarikhParam}?`;
+
+      if (!confirm(labelTindakan)) return;
+
+      try {
+        let data = null;
+        try {
+          const resp = await fetch(urlAPI, {
+            method: "POST",
+            redirect: "follow",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "reset_hari_ini",
+              tarikh: tarikhParam,
+              setSemuaMasuk: setSemuaMasuk
+            })
+          });
+          data = await resp.json();
+        } catch (e) {
+          const qs = new URLSearchParams({
+            action: "reset_hari_ini",
+            tarikh: tarikhParam,
+            setSemuaMasuk: String(setSemuaMasuk),
+            _t: Date.now()
+          });
+          const respGet = await fetch(`${urlAPI}?${qs.toString()}`, { redirect: "follow" });
+          data = await respGet.json();
+        }
+
+        if (data && data.status === "SUCCESS") {
+          paparNotifikasi(
+            setSemuaMasuk
+              ? `✅ ${data.jumlahDisetMasuk || 'Semua'} pelajar ditetapkan MASUK (${tarikhParam})`
+              : `🔄 Kehadiran tarikh ${tarikhParam} telah direset`,
+            "BERJAYA"
+          );
+          muatNaikStatistik();
+        } else {
+          paparNotifikasi(`❌ Gagal reset: ${(data && data.error) || "Sila pastikan Code.gs versi terkini telah di-Deploy"}`, "GAGAL");
+        }
+      } catch (err) {
+        paparNotifikasi("❌ Sambungan gagal semasa reset kehadiran", "GAGAL");
       }
     }
 
@@ -1154,13 +1306,78 @@
       }
     }
 
-    async function muatNaikStatistik() {
-      const inputTarikh = document.getElementById('pilih-tarikh').value;
-      let tarikhParam = "";
-      if (inputTarikh) {
-        const p = inputTarikh.split('-');
-        tarikhParam = `${p[2]}/${p[1]}/${p[0]}`;
+    function paparStatistikDariData(data) {
+      if (!data || data.error) return;
+
+      if (data.senaraiAsrama) {
+        cacheSemuaPelajarAsrama = data.senaraiAsrama;
+        const jmlL = (data.senaraiAsrama.lelaki || []).length;
+        const jmlP = (data.senaraiAsrama.perempuan || []).length;
+        document.getElementById('info-jumlah-aspura').innerText = `${jmlL} Pelajar`;
+        document.getElementById('info-jumlah-aspuri').innerText = `${jmlP} Pelajar`;
       }
+
+      const tot = data.keseluruhan.total || 0;
+      const masuk = data.keseluruhan.masuk || 0;
+      const keluar = data.keseluruhan.keluar || 0;
+
+      const labelUtama = document.getElementById('label-stat-utama');
+      const labelBaki = document.getElementById('label-stat-baki');
+      const thMasuk = document.getElementById('tajuk-kolum-dinamik-utama');
+      const thBaki = document.getElementById('tajuk-kolum-baki-utama');
+
+      if (statusSemasaArah === 'MASUK') {
+        const belum = Math.max(0, tot - masuk);
+        const peratus = tot > 0 ? ((masuk / tot) * 100).toFixed(1) : 0;
+        document.getElementById('poster-stat-total').innerText = tot;
+        document.getElementById('poster-stat-masuk').innerText = masuk;
+        document.getElementById('poster-stat-belum').innerText = belum;
+        document.getElementById('poster-stat-peratus').innerText = peratus + "%";
+
+        if (labelUtama) labelUtama.innerText = "Sudah Masuk";
+        if (labelBaki) labelBaki.innerText = "Belum Masuk";
+        if (thMasuk) thMasuk.innerText = "Masuk";
+        if (thBaki) thBaki.innerText = "Baki";
+
+        cacheBelumMasuk = data.belumMasuk || [];
+      } else {
+        const bakiAsrama = Math.max(0, tot - keluar);
+        const peratusKeluar = tot > 0 ? ((keluar / tot) * 100).toFixed(1) : 0;
+        document.getElementById('poster-stat-total').innerText = tot;
+        document.getElementById('poster-stat-masuk').innerText = keluar;
+        document.getElementById('poster-stat-belum').innerText = bakiAsrama;
+        document.getElementById('poster-stat-peratus').innerText = peratusKeluar + "%";
+
+        if (labelUtama) labelUtama.innerText = "Sudah Keluar";
+        if (labelBaki) labelBaki.innerText = "Di Asrama";
+        if (thMasuk) thMasuk.innerText = "Keluar";
+        if (thBaki) thBaki.innerText = "Kekal";
+
+        cacheBelumMasuk = data.senaraiKeluar || [];
+      }
+
+      let htmlTing = "";
+      const statTing = data.tingkatan || {};
+      Object.keys(statTing).sort().forEach(ting => {
+        let d = statTing[ting];
+        let nilaiPapar = (statusSemasaArah === 'MASUK') ? (d.masuk || 0) : (d.keluar || 0);
+        let nilaiKedua = Math.max(0, (d.total || 0) - nilaiPapar);
+        let warnaKandungan = (statusSemasaArah === 'MASUK') ? 'text-emerald-400' : 'text-rose-400';
+
+        htmlTing += `<tr>
+          <td class="py-2 px-1.5 font-bold text-slate-200">${ting}</td>
+          <td class="py-2 px-1.5 text-center text-slate-300">${d.total}</td>
+          <td class="py-2 px-1.5 text-center font-bold ${warnaKandungan}">${nilaiPapar}</td>
+          <td class="py-2 px-1.5 text-center font-semibold text-orange-400">${nilaiKedua}</td>
+        </tr>`;
+      });
+      document.getElementById('jadual-tingkatan').innerHTML = htmlTing || `<tr><td colspan="4" class="p-3 text-center text-slate-500">Tiada data</td></tr>`;
+
+      paparJadualBelumMasuk(cacheBelumMasuk);
+    }
+
+    async function muatNaikStatistik() {
+      const tarikhParam = dapatkanTarikhDipilihFormatMY();
 
       try {
         const resp = await fetch(`${urlAPI}?tarikh=${encodeURIComponent(tarikhParam)}&_t=${Date.now()}`);
@@ -1168,71 +1385,7 @@
         if (data.error) return;
 
         cacheStatistikGlobal = data;
-        if (data.senaraiAsrama) {
-          cacheSemuaPelajarAsrama = data.senaraiAsrama;
-          const jmlL = (data.senaraiAsrama.lelaki || []).length;
-          const jmlP = (data.senaraiAsrama.perempuan || []).length;
-          document.getElementById('info-jumlah-aspura').innerText = `${jmlL} Pelajar`;
-          document.getElementById('info-jumlah-aspuri').innerText = `${jmlP} Pelajar`;
-        }
-
-        const tot = data.keseluruhan.total || 0;
-        const masuk = data.keseluruhan.masuk || 0;
-        const keluar = data.keseluruhan.keluar || 0;
-
-        const labelUtama = document.getElementById('label-stat-utama');
-        const labelBaki = document.getElementById('label-stat-baki');
-        const thMasuk = document.getElementById('tajuk-kolum-dinamik-utama');
-        const thBaki = document.getElementById('tajuk-kolum-baki-utama');
-
-        if (statusSemasaArah === 'MASUK') {
-          const belum = tot - masuk;
-          const peratus = tot > 0 ? ((masuk / tot) * 100).toFixed(1) : 0;
-          document.getElementById('poster-stat-total').innerText = tot;
-          document.getElementById('poster-stat-masuk').innerText = masuk;
-          document.getElementById('poster-stat-belum').innerText = belum;
-          document.getElementById('poster-stat-peratus').innerText = peratus + "%";
-
-          if (labelUtama) labelUtama.innerText = "Sudah Masuk";
-          if (labelBaki) labelBaki.innerText = "Belum Masuk";
-          if (thMasuk) thMasuk.innerText = "Masuk";
-          if (thBaki) thBaki.innerText = "Baki";
-
-          cacheBelumMasuk = data.belumMasuk || [];
-        } else {
-          const bakiAsrama = tot - keluar;
-          const peratusKeluar = tot > 0 ? ((keluar / tot) * 100).toFixed(1) : 0;
-          document.getElementById('poster-stat-total').innerText = tot;
-          document.getElementById('poster-stat-masuk').innerText = keluar;
-          document.getElementById('poster-stat-belum').innerText = bakiAsrama;
-          document.getElementById('poster-stat-peratus').innerText = peratusKeluar + "%";
-
-          if (labelUtama) labelUtama.innerText = "Sudah Keluar";
-          if (labelBaki) labelBaki.innerText = "Di Asrama";
-          if (thMasuk) thMasuk.innerText = "Keluar";
-          if (thBaki) thBaki.innerText = "Kekal";
-
-          cacheBelumMasuk = data.senaraiKeluar || [];
-        }
-
-        let htmlTing = "";
-        const statTing = data.tingkatan || {};
-        Object.keys(statTing).sort().forEach(ting => {
-          let d = statTing[ting];
-          let nilaiPapar = (statusSemasaArah === 'MASUK') ? d.masuk : d.keluar;
-          let nilaiKedua = d.total - nilaiPapar;
-          let warnaKandungan = (statusSemasaArah === 'MASUK') ? 'text-emerald-400' : 'text-rose-400';
-
-          htmlTing += `<tr>
-            <td class="py-2 px-1.5 font-bold text-slate-200">${ting}</td>
-            <td class="py-2 px-1.5 text-center text-slate-300">${d.total}</td>
-            <td class="py-2 px-1.5 text-center font-bold ${warnaKandungan}">${nilaiPapar}</td>
-            <td class="py-2 px-1.5 text-center font-semibold text-orange-400">${nilaiKedua}</td>
-          </tr>`;
-        });
-        document.getElementById('jadual-tingkatan').innerHTML = htmlTing || `<tr><td colspan="4" class="p-3 text-center text-slate-500">Tiada data</td></tr>`;
-
-        paparJadualBelumMasuk(cacheBelumMasuk);
+        paparStatistikDariData(data);
       } catch (e) {}
     }
 
