@@ -417,7 +417,7 @@
               <label for="pilih-tarikh" class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">📅 Tarikh Rujukan Data</label>
               <input type="date" id="pilih-tarikh" onchange="muatNaikStatistik()" class="glass-input rounded-xl px-3.5 py-2.5 text-base sm:text-xs font-semibold text-slate-100 focus:outline-none w-full">
             </div>
-            <div class="grid grid-cols-2 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"
                 onclick="resetKehadiranHariIni(false)"
@@ -425,13 +425,23 @@
               >
                 🔄 Reset Hari Ini
               </button>
-              <button
-                type="button"
-                onclick="resetKehadiranHariIni(true)"
-                class="min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 cursor-pointer transition-all"
-              >
-                ✅ Set Semua Masuk
-              </button>
+              <div class="flex items-stretch gap-1.5">
+                <select
+                  id="pilihan-set-semua"
+                  aria-label="Pilihan Set Semua"
+                  class="glass-input flex-1 min-h-[38px] px-2.5 py-2 rounded-xl text-xs font-bold text-slate-100 focus:outline-none cursor-pointer"
+                >
+                  <option value="MASUK">✅ Semua Masuk</option>
+                  <option value="KELUAR">📤 Semua Keluar</option>
+                </select>
+                <button
+                  type="button"
+                  onclick="laksanaSetSemuaPilihan()"
+                  class="min-h-[38px] px-3 py-2 rounded-xl text-xs font-black bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer transition-all shrink-0"
+                >
+                  Terapkan
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -692,7 +702,7 @@
     const simpananFallbackGambar = new Map();
     let kaunterIdGambar = 0;
 
-    const urlAPI = "https://script.google.com/macros/s/AKfycbyZoqYNLWyqXfGjVVZfYjd9FYp2pj8sSqwcC6Gg0KYbxkgSh71mdKDdGXIQ88smHjSVRw/exec";
+    const urlAPI = "https://script.google.com/macros/s/AKfycbyGVZRUeomlla-w7H3MYyFm5MNA9ssjRrNpffGh-al-a6kNjrlshxQ8fASs6AMrraVehQ/exec";
 
     function ekstrakMedanGambar(obj) {
       if (!obj || typeof obj !== 'object') return "";
@@ -944,7 +954,6 @@
       kad.classList.remove('hidden');
     }
 
-    // Kemaskini paparan nombor & ringkasan tingkatan secara langsung tanpa menunggu refresh penuh
     function naikkanStatistikSertaMerta(dataPelajar, arahScan) {
       if (!cacheStatistikGlobal) return;
       const d = cacheStatistikGlobal;
@@ -1050,7 +1059,7 @@
       const aktif = document.activeElement;
       const sedangMenulisMedanLain =
         aktif &&
-        (aktif.tagName === 'INPUT' || aktif.tagName === 'TEXTAREA') &&
+        (aktif.tagName === 'INPUT' || aktif.tagName === 'TEXTAREA' || aktif.tagName === 'SELECT') &&
         aktif.id !== 'input-alat-scan';
 
       if (sedangMenulisMedanLain) return;
@@ -1145,7 +1154,6 @@
       const senaraiKesalahan = Array.from(document.querySelectorAll('input[name="kesalahan"]:checked')).map(cb => cb.value).join(', ');
       const tarikhRujukan = dapatkanTarikhDipilihFormatMY();
 
-      // Pratinjau segera jika pelajar wujud dalam cache
       const pelajarCache = cariPelajarDalamCache(idBersih);
       if (pelajarCache) {
         kemaskiniKadImbasanTerakhir(pelajarCache, idBersih, senaraiKesalahan, true);
@@ -1167,7 +1175,7 @@
               tarikh: tarikhRujukan
             })
           });
-          data = await resp.json();
+          data = JSON.parse(await resp.text());
         } catch (postErr) {
           const qs = new URLSearchParams({
             action: "scan",
@@ -1175,10 +1183,10 @@
             arah: statusSemasaArah,
             kesalahan: senaraiKesalahan,
             tarikh: tarikhRujukan,
-            _t: Date.now()
+            _t: String(Date.now())
           });
-          const respGet = await fetch(`${urlAPI}?${qs.toString()}`, { redirect: "follow" });
-          data = await respGet.json();
+          const respGet = await fetch(`${urlAPI}?${qs.toString()}`, { redirect: "follow", cache: "no-store" });
+          data = JSON.parse(await respGet.text());
         }
 
         if (data && data.status === "SUCCESS") {
@@ -1189,7 +1197,6 @@
             paparNotifikasi(`✅ [${statusSemasaArah}] ${data.nama || idBersih} (${data.dorm || '-'})`, 'BERJAYA');
             kemaskiniKadImbasanTerakhir(data, idBersih, senaraiKesalahan, false);
 
-            // Naikkan angka statistik & ringkasan tingkatan serta-merta
             naikkanStatistikSertaMerta({
               id: data.id || idBersih,
               nama: data.nama || (pelajarCache && pelajarCache.nama) || idBersih,
@@ -1198,7 +1205,6 @@
             }, statusSemasaArah);
 
             resetSalahlaku();
-            // Segerakkan semula dari Google Sheet selepas 1.2 saat
             setTimeout(() => muatNaikStatistik(), 1200);
           }
         } else {
@@ -1211,51 +1217,63 @@
       }
     }
 
-    async function resetKehadiranHariIni(setSemuaMasuk = false) {
+    async function laksanaSetSemuaPilihan() {
+      const selectEl = document.getElementById("pilihan-set-semua");
+      const modSemua = (selectEl && selectEl.value === "KELUAR") ? "KELUAR" : "MASUK";
+      await resetKehadiranHariIni(true, modSemua);
+    }
+
+    async function resetKehadiranHariIni(setSemua = false, modSemua = "MASUK") {
       const tarikhParam = dapatkanTarikhDipilihFormatMY();
-      const labelTindakan = setSemuaMasuk
-        ? `Tetapkan SEMUA pelajar sebagai MASUK untuk tarikh ${tarikhParam}?`
-        : `Kosongkan rekod kehadiran untuk tarikh ${tarikhParam}?`;
+      const labelTindakan = !setSemua
+        ? `Kosongkan rekod kehadiran untuk tarikh ${tarikhParam}?`
+        : modSemua === "KELUAR"
+          ? `Tetapkan SEMUA pelajar sebagai KELUAR untuk tarikh ${tarikhParam}?`
+          : `Tetapkan SEMUA pelajar sebagai MASUK untuk tarikh ${tarikhParam}?`;
 
       if (!confirm(labelTindakan)) return;
 
       try {
+        const qs = new URLSearchParams({
+          action: "reset_hari_ini",
+          tarikh: tarikhParam,
+          setSemuaMasuk: setSemua && modSemua === "MASUK" ? "true" : "false",
+          modSemua: setSemua ? modSemua : "RESET",
+          _t: String(Date.now())
+        });
+
+        const resp = await fetch(`${urlAPI}?${qs.toString()}`, {
+          method: "GET",
+          redirect: "follow",
+          cache: "no-store"
+        });
+
+        const rawText = await resp.text();
         let data = null;
         try {
-          const resp = await fetch(urlAPI, {
-            method: "POST",
-            redirect: "follow",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({
-              action: "reset_hari_ini",
-              tarikh: tarikhParam,
-              setSemuaMasuk: setSemuaMasuk
-            })
-          });
-          data = await resp.json();
-        } catch (e) {
-          const qs = new URLSearchParams({
-            action: "reset_hari_ini",
-            tarikh: tarikhParam,
-            setSemuaMasuk: String(setSemuaMasuk),
-            _t: Date.now()
-          });
-          const respGet = await fetch(`${urlAPI}?${qs.toString()}`, { redirect: "follow" });
-          data = await respGet.json();
+          data = JSON.parse(rawText);
+        } catch (parseErr) {
+          console.error("Respons bukan JSON:", rawText.slice(0, 300));
+          paparNotifikasi("❌ Gagal reset: Sila pastikan Code.gs telah di-Deploy (New Version)", "GAGAL");
+          return;
         }
 
         if (data && data.status === "SUCCESS") {
+          const jumlah = data.jumlahDikemaskini ?? data.jumlahDisetMasuk ?? "Semua";
           paparNotifikasi(
-            setSemuaMasuk
-              ? `✅ ${data.jumlahDisetMasuk || 'Semua'} pelajar ditetapkan MASUK (${tarikhParam})`
-              : `🔄 Kehadiran tarikh ${tarikhParam} telah direset`,
+            !setSemua
+              ? `🔄 ${data.barisDipadam ?? 0} baris kehadiran dikosongkan (${tarikhParam})`
+              : modSemua === "KELUAR"
+                ? `📤 ${jumlah} pelajar ditetapkan KELUAR (${tarikhParam})`
+                : `✅ ${jumlah} pelajar ditetapkan MASUK (${tarikhParam})`,
             "BERJAYA"
           );
-          muatNaikStatistik();
+          await muatNaikStatistik();
         } else {
-          paparNotifikasi(`❌ Gagal reset: ${(data && data.error) || "Sila pastikan Code.gs versi terkini telah di-Deploy"}`, "GAGAL");
+          paparNotifikasi(`❌ Gagal reset: ${(data && data.error) || "Ralat tidak diketahui"}`, "GAGAL");
         }
       } catch (err) {
+        console.error("Ralat reset:", err);
         paparNotifikasi("❌ Sambungan gagal semasa reset kehadiran", "GAGAL");
       }
     }
@@ -1380,8 +1398,8 @@
       const tarikhParam = dapatkanTarikhDipilihFormatMY();
 
       try {
-        const resp = await fetch(`${urlAPI}?tarikh=${encodeURIComponent(tarikhParam)}&_t=${Date.now()}`);
-        const data = await resp.json();
+        const resp = await fetch(`${urlAPI}?tarikh=${encodeURIComponent(tarikhParam)}&_t=${Date.now()}`, { cache: "no-store" });
+        const data = JSON.parse(await resp.text());
         if (data.error) return;
 
         cacheStatistikGlobal = data;
@@ -1474,8 +1492,8 @@
       wadah.innerHTML = `<p class="text-center text-amber-400 py-4">Mencari data pelajar...</p>`;
 
       try {
-        const resp = await fetch(`${urlAPI}?idIndividu=${encodeURIComponent(keyword)}&_t=${Date.now()}`);
-        const data = await resp.json();
+        const resp = await fetch(`${urlAPI}?idIndividu=${encodeURIComponent(keyword)}&_t=${Date.now()}`, { cache: "no-store" });
+        const data = JSON.parse(await resp.text());
 
         if (data.status === "SUCCESS") {
           const p = data.pelajar;
