@@ -164,7 +164,7 @@
       </div>
 
       <div class="hidden sm:flex mt-4 pt-3 border-t border-slate-800/70 items-center gap-2 overflow-x-auto no-scrollbar text-[11px]">
-        <span class="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-semibold shrink-0">🛡️ Data Awan Selamat</span>
+        <span id="status-sambungan-badge" class="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-semibold shrink-0">🟢 Rekod Langsung Aktif</span>
         <span class="px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/20 font-semibold shrink-0">⏱️ Rekod Pantas</span>
         <span class="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20 font-semibold shrink-0">☁️ 100% Digital</span>
         <span class="px-2.5 py-1 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/20 font-semibold shrink-0">📈 Analisa Masa Nyata</span>
@@ -248,7 +248,7 @@
                 <span id="terakhir-gambar-fallback" class="text-xl sm:text-2xl text-slate-400">🎓</span>
               </div>
               <div class="min-w-0 space-y-0.5">
-                <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Imbasan Terakhir Direkod</p>
+                <p id="terakhir-status-label" class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Imbasan Terakhir Direkod</p>
                 <p id="terakhir-nama-id" class="font-black text-white text-xs sm:text-sm truncate">-</p>
                 <p id="terakhir-butiran" class="text-[11px] text-slate-300 truncate">-</p>
               </div>
@@ -674,6 +674,7 @@
     const simpananFallbackGambar = new Map();
     let kaunterIdGambar = 0;
 
+    // Pastikan URL ini sepadan dengan Web App Deployment terkini selepas anda klik Deploy -> New Version
     const urlAPI = "https://script.google.com/macros/s/AKfycbzQA-NQKIGIWSOjWhifd0aZTUIf_GfQFFbV4K7wPMn8LuoXBOUSaLXhSGYwuMc6XNVfVg/exec";
 
     function ekstrakMedanGambar(obj) {
@@ -897,8 +898,9 @@
       setTimeout(() => { badge.classList.add('hidden'); }, 4000);
     }
 
-    function kemaskiniKadImbasanTerakhir(data, idBersih, kesalahan) {
+    function kemaskiniKadImbasanTerakhir(data, idBersih, kesalahan, sedangSimpan = false) {
       const kad = document.getElementById('kad-imbasan-terakhir');
+      const statusLabel = document.getElementById('terakhir-status-label');
       const namaIdEl = document.getElementById('terakhir-nama-id');
       const butiranEl = document.getElementById('terakhir-butiran');
       const masaEl = document.getElementById('terakhir-masa');
@@ -907,7 +909,17 @@
       if (!kad) return;
 
       const sekarang = new Date().toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      namaIdEl.innerText = `[${idBersih}] ${data.nama || 'Pelajar'}`;
+      const idPapar = data.id || idBersih;
+
+      if (sedangSimpan) {
+        statusLabel.innerText = "⏳ Sedang Merekod Kehadiran...";
+        statusLabel.className = "text-[10px] font-bold uppercase tracking-wider text-amber-400";
+      } else {
+        statusLabel.innerText = "✅ Kehadiran Direkod Terus";
+        statusLabel.className = "text-[10px] font-bold uppercase tracking-wider text-emerald-400";
+      }
+
+      namaIdEl.innerText = `[${idPapar}] ${data.nama || 'Pelajar'}`;
       butiranEl.innerText = `${statusSemasaArah} • Dorm: ${data.dorm || '-'}${kesalahan ? ' • ⚠️ ' + kesalahan : ''}`;
       masaEl.innerText = sekarang;
 
@@ -1011,6 +1023,20 @@
       muatNaikStatistik();
     }
 
+    // Cari maklumat pelajar dari cache sedia ada untuk paparan segera (Optimistik UI)
+    function cariPelajarDalamCache(idCari) {
+      const bersih = String(idCari || "").replace(/[-\s']/g, "").toLowerCase();
+      if (!bersih) return null;
+      const semua = [
+        ...(cacheSemuaPelajarAsrama.lelaki || []),
+        ...(cacheSemuaPelajarAsrama.perempuan || [])
+      ];
+      return semua.find(p =>
+        String(p.id || "").replace(/[-\s']/g, "").toLowerCase() === bersih ||
+        String(p.noKp || "").replace(/[-\s']/g, "").toLowerCase() === bersih
+      ) || null;
+    }
+
     async function hantarDataScan(idPelajar) {
       if (!idPelajar || sedangMemproses) return;
       const idBersih = idPelajar.trim().toUpperCase();
@@ -1026,30 +1052,59 @@
       sedangMemproses = true;
       const senaraiKesalahan = Array.from(document.querySelectorAll('input[name="kesalahan"]:checked')).map(cb => cb.value).join(', ');
 
+      // Papar pratinjau segera jika ada dalam cache
+      const pelajarCache = cariPelajarDalamCache(idBersih);
+      if (pelajarCache) {
+        kemaskiniKadImbasanTerakhir(pelajarCache, idBersih, senaraiKesalahan, true);
+      }
+
       try {
-        const resp = await fetch(urlAPI, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({ id: idBersih, arah: statusSemasaArah, kesalahan: senaraiKesalahan })
-        });
-        const data = await resp.json();
-        if (data.status === "SUCCESS") {
+        let data = null;
+
+        // Laluan 1: POST JSON terus ke Apps Script
+        try {
+          const resp = await fetch(urlAPI, {
+            method: "POST",
+            redirect: "follow",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "scan",
+              id: idBersih,
+              arah: statusSemasaArah,
+              kesalahan: senaraiKesalahan
+            })
+          });
+          data = await resp.json();
+        } catch (postErr) {
+          // Laluan 2 (Sandaran): GET terus ke Apps Script sekiranya POST disekat CORS pelayar
+          const qs = new URLSearchParams({
+            action: "scan",
+            id: idBersih,
+            arah: statusSemasaArah,
+            kesalahan: senaraiKesalahan,
+            _t: Date.now()
+          });
+          const respGet = await fetch(`${urlAPI}?${qs.toString()}`, { redirect: "follow" });
+          data = await respGet.json();
+        }
+
+        if (data && data.status === "SUCCESS") {
           if (data.info && data.info.includes("Ignored")) {
-            kemaskiniKadImbasanTerakhir(data, idBersih, senaraiKesalahan);
+            kemaskiniKadImbasanTerakhir(data, idBersih, senaraiKesalahan, false);
             paparNotifikasi(`ID ${idBersih}: Imbasan terlalu kerap (Cooldown)`, 'AMARAN');
           } else {
             paparNotifikasi(`✅ [${statusSemasaArah}] ${data.nama || idBersih} (${data.dorm || '-'})`, 'BERJAYA');
-            kemaskiniKadImbasanTerakhir(data, idBersih, senaraiKesalahan);
+            kemaskiniKadImbasanTerakhir(data, idBersih, senaraiKesalahan, false);
             resetSalahlaku();
             muatNaikStatistik();
           }
         } else {
-          paparNotifikasi(`❌ Ralat: ${data.error || "Gagal rekod"}`, 'GAGAL');
+          paparNotifikasi(`❌ Ralat: ${(data && data.error) || "Gagal rekod"}`, 'GAGAL');
         }
       } catch (err) {
         paparNotifikasi(`❌ Sambungan Gagal ke Pelayan`, 'GAGAL');
       } finally {
-        setTimeout(() => { sedangMemproses = false; }, 1200);
+        setTimeout(() => { sedangMemproses = false; }, 1000);
       }
     }
 
@@ -1108,7 +1163,7 @@
       }
 
       try {
-        const resp = await fetch(`${urlAPI}?tarikh=${tarikhParam}`);
+        const resp = await fetch(`${urlAPI}?tarikh=${encodeURIComponent(tarikhParam)}&_t=${Date.now()}`);
         const data = await resp.json();
         if (data.error) return;
 
@@ -1219,9 +1274,11 @@
     }
 
     function paparSenaraiModalAsrama(senarai) {
+      const setSudahMasuk = new Set((cacheStatistikGlobal && cacheStatistikGlobal.sudahMasuk ? cacheStatistikGlobal.sudahMasuk : []).map(x => String(x.id).toUpperCase()));
       let html = "";
       senarai.forEach((p, idx) => {
-        let badgeStatus = p.statusMasuk === "MASUK"
+        const sudahMasuk = p.statusMasuk === "MASUK" || setSudahMasuk.has(String(p.id).toUpperCase());
+        let badgeStatus = sudahMasuk
           ? `<span class="bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold text-[10px]">MASUK</span>`
           : `<span class="bg-rose-500/20 text-rose-400 border border-rose-500/30 px-2 py-0.5 rounded-full font-bold text-[10px]">BELUM</span>`;
         let fotoHtml = janaHtmlAvatar(ekstrakMedanGambar(p), p.nama, "w-9 h-11");
@@ -1264,7 +1321,7 @@
       wadah.innerHTML = `<p class="text-center text-amber-400 py-4">Mencari data pelajar...</p>`;
 
       try {
-        const resp = await fetch(`${urlAPI}?idIndividu=${encodeURIComponent(keyword)}`);
+        const resp = await fetch(`${urlAPI}?idIndividu=${encodeURIComponent(keyword)}&_t=${Date.now()}`);
         const data = await resp.json();
 
         if (data.status === "SUCCESS") {
@@ -1344,11 +1401,15 @@
         document.getElementById('laporan-stat-masuk').innerText = masuk;
         document.getElementById('laporan-stat-keluar').innerText = tot - masuk;
         document.getElementById('laporan-stat-peratus').innerText = (tot > 0 ? ((masuk / tot) * 100).toFixed(1) : 0) + "%";
+        cacheBelumMasuk = d.belumMasuk || [];
       } else {
         document.getElementById('laporan-stat-masuk').innerText = keluar;
         document.getElementById('laporan-stat-keluar').innerText = tot - keluar;
         document.getElementById('laporan-stat-peratus').innerText = (tot > 0 ? ((keluar / tot) * 100).toFixed(1) : 0) + "%";
+        cacheBelumMasuk = d.senaraiKeluar || [];
       }
+
+      paparJadualBelumMasuk(cacheBelumMasuk);
 
       let kepalaHTML = (modLaporanRasmi === 'MASUK')
         ? `<tr><th class="p-2.5 border border-slate-700">Tingkatan</th><th class="p-2.5 border border-slate-700 text-center">Jumlah</th><th class="p-2.5 border border-slate-700 text-center text-emerald-400">Masuk</th><th class="p-2.5 border border-slate-700 text-center text-orange-400">Baki</th><th class="p-2.5 border border-slate-700 text-center">%</th></tr>`
@@ -1413,12 +1474,12 @@
       if (!cacheStatistikGlobal) return;
       let csvContent = "data:text/csv;charset=utf-8,ID Pelajar,Nama Pelajar,Tingkatan,Dorm,Status\n";
       cacheBelumMasuk.forEach(p => {
-        csvContent += `"${p.id}","${p.nama}","${p.tingkatan}","${p.dorm || '-'}","${statusSemasaArah}"\n`;
+        csvContent += `"${p.id}","${p.nama}","${p.tingkatan}","${p.dorm || '-'}","${modLaporanRasmi}"\n`;
       });
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement("a");
       link.setAttribute("href", encodedUri);
-      link.setAttribute("download", `Laporan_${statusSemasaArah}_SMKATB_${cacheStatistikGlobal.tarikhDipilih || 'harian'}.csv`);
+      link.setAttribute("download", `Laporan_${modLaporanRasmi}_SMKATB_${cacheStatistikGlobal.tarikhDipilih || 'harian'}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
